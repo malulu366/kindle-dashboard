@@ -21,8 +21,10 @@ CITY_NAME = "Orange, CT"         # 显示用地名
 LAT, LON  = 41.279, -73.026      # 你的纬度、经度(Open-Meteo 用)
 TZ        = "America/New_York"   # 时区
 ICS_URL   = os.environ.get("DASH_ICS_URL", "")  # 日历 ICS 链接；留空则不显示日历。建议用环境变量传入，别写死在文件里
+NEWS_URL  = os.environ.get("DASH_NEWS_URL", "https://feeds.bbci.co.uk/zhongwen/simp/rss.xml")  # 新闻 RSS；留空则不显示新闻。可换成任意 RSS
 OUT_PATH  = os.environ.get("DASH_OUT", "/var/www/html/dashboard.png")  # 输出路径(放到你的网页服务器根目录)
-MAX_EVENTS = 6                   # 日历最多显示几条
+MAX_EVENTS = 5                   # 日历最多显示几条
+MAX_NEWS   = 6                   # 新闻最多显示几条
 # ===========================================
 
 W, H = 1072, 1448                # PW3 分辨率(竖屏)
@@ -132,6 +134,33 @@ def get_events(now):
     except Exception as e:
         return [{"summary": f"(日历读取失败: {e})", "start": now, "allday": True}]
 
+import re, html
+def get_news():
+    if not NEWS_URL:
+        return []
+    try:
+        req = urllib.request.Request(NEWS_URL, headers={"User-Agent": "Mozilla/5.0 kindle-dash"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            raw = r.read().decode("utf-8", "replace")
+        # 取每个 <item>/<entry> 里的第一个 <title>（跳过频道标题）
+        items = re.findall(r"<(?:item|entry)\b[^>]*>(.*?)</(?:item|entry)>", raw, re.S | re.I)
+        titles = []
+        for it in items:
+            m = re.search(r"<title\b[^>]*>(.*?)</title>", it, re.S | re.I)
+            if not m:
+                continue
+            t = m.group(1)
+            t = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", t, flags=re.S)
+            t = re.sub(r"<[^>]+>", "", t)
+            t = html.unescape(t).strip()
+            if t:
+                titles.append(t)
+            if len(titles) >= MAX_NEWS:
+                break
+        return titles
+    except Exception as e:
+        return [f"(新闻读取失败: {e})"]
+
 # ---------------- 天气图标(矢量手绘，黑白高对比) ----------------
 def wmo_kind(code):
     c = int(code)
@@ -207,7 +236,7 @@ def draw_icon(d, x, y, size, kind):
 # ---------------- 绘制 ----------------
 WD = ["周一","周二","周三","周四","周五","周六","周日"]
 
-def draw(now, weather, events):
+def draw(now, weather, events, news):
     img = Image.new("L", (W, H), WHITE)
     d = ImageDraw.Draw(img)
     x = MARGIN; y = MARGIN
@@ -271,32 +300,57 @@ def draw(now, weather, events):
         y += 210
     d.line([(MARGIN,y),(W-MARGIN,y)], fill=BLACK, width=3); y += 36
 
-    # 日历议程
-    f_h = font(48, bold=True, cjk=True)
-    d.text((x, y), "日程", font=f_h, fill=BLACK); y += 76
-    f_ev = font(40, cjk=True)
-    f_evt = font(36, bold=True, cjk=True)
-    if not events:
-        d.text((x, y), "— 暂无即将到来的日程 —", font=f_ev, fill=GRAY); y += 60
-    else:
-        last_day = None
-        for e in events:
-            st = e["start"]; day = st.date()
-            if day != last_day:
-                lab = "今天" if day == now.date() else (
-                      "明天" if day == now.date()+dt.timedelta(days=1) else f"{day.month}月{day.day}日 {WD[day.weekday()]}")
-                d.text((x, y), lab, font=font(30, bold=True, cjk=True), fill=GRAY); y += 46
-                last_day = day
-            tlab = "全天" if e.get("allday") else st.strftime("%H:%M")
-            d.text((x+16, y), tlab, font=f_evt, fill=BLACK)
-            summ = e.get("summary","(无标题)")
-            # 截断过长标题
-            maxw = W - MARGIN - (x+180)
-            while d.textbbox((0,0), summ, font=f_ev)[2] > maxw and len(summ) > 1:
-                summ = summ[:-2]
-            if summ != e.get("summary"): summ += "…"
-            d.text((x+180, y), summ, font=f_ev, fill=BLACK); y += 58
-            if y > H-120: break
+    # 日历议程（仅在配置了日历时显示）
+    if ICS_URL:
+        f_h = font(48, bold=True, cjk=True)
+        d.text((x, y), "日程", font=f_h, fill=BLACK); y += 76
+        f_ev = font(40, cjk=True)
+        f_evt = font(36, bold=True, cjk=True)
+        if not events:
+            d.text((x, y), "— 暂无即将到来的日程 —", font=f_ev, fill=GRAY); y += 60
+        else:
+            last_day = None
+            for e in events:
+                st = e["start"]; day = st.date()
+                if day != last_day:
+                    lab = "今天" if day == now.date() else (
+                          "明天" if day == now.date()+dt.timedelta(days=1) else f"{day.month}月{day.day}日 {WD[day.weekday()]}")
+                    d.text((x, y), lab, font=font(30, bold=True, cjk=True), fill=GRAY); y += 46
+                    last_day = day
+                tlab = "全天" if e.get("allday") else st.strftime("%H:%M")
+                d.text((x+16, y), tlab, font=f_evt, fill=BLACK)
+                summ = e.get("summary","(无标题)")
+                maxw = W - MARGIN - (x+180)
+                while d.textbbox((0,0), summ, font=f_ev)[2] > maxw and len(summ) > 1:
+                    summ = summ[:-2]
+                if summ != e.get("summary"): summ += "…"
+                d.text((x+180, y), summ, font=f_ev, fill=BLACK); y += 58
+                if y > H-240: break
+        y += 20
+        d.line([(MARGIN,y),(W-MARGIN,y)], fill=LGRAY, width=2); y += 36
+
+    # 新闻
+    if news:
+        f_h = font(48, bold=True, cjk=True)
+        d.text((x, y), "新闻", font=f_h, fill=BLACK); y += 78
+        f_n = font(36, cjk=True)
+        lh = 50
+        for t in news:
+            d.ellipse([x+4, y+16, x+16, y+28], fill=BLACK)
+            # 按宽度折成最多两行
+            maxw = W - MARGIN - (x+40)
+            rest = t; rows = []
+            while rest and len(rows) < 2:
+                cut = len(rest)
+                while cut > 1 and d.textbbox((0,0), rest[:cut], font=f_n)[2] > maxw:
+                    cut -= 1
+                rows.append(rest[:cut]); rest = rest[cut:]
+            if rest:
+                rows[-1] = rows[-1][:-1] + "…"
+            for r in rows:
+                d.text((x+40, y), r, font=f_n, fill=BLACK); y += lh
+            y += 14
+            if y > H-110: break
 
     # 底部：更新时间
     f_foot = font(28, cjk=True)
@@ -326,6 +380,11 @@ def main():
             {"summary":"车型评审材料截止","start":(now+dt.timedelta(days=2)),"allday":True},
             {"summary":"周五团队复盘","start":(now+dt.timedelta(days=3)).replace(hour=15,minute=0),"allday":False},
         ]
+        news = ["示例新闻标题一：这是一条用于预览布局的较长的新闻标题可能会折成两行",
+                "示例新闻标题二：天气与看板联动测试",
+                "示例新闻标题三：Kindle 墨水屏低功耗看板上线",
+                "示例新闻标题四：供应链与车市动态",
+                "示例新闻标题五：本地要闻速览"]
     else:
         try: weather = get_weather()
         except Exception as e:
@@ -333,8 +392,9 @@ def main():
                        "relative_humidity_2m":0,"wind_speed_10m":0},"daily":{}}
             print("weather error:", e, file=sys.stderr)
         events = get_events(now)
+        news = get_news()
 
-    img = draw(now, weather, events)
+    img = draw(now, weather, events, news)
     tmp = OUT_PATH + ".tmp.png"
     os.makedirs(os.path.dirname(os.path.abspath(OUT_PATH)) or ".", exist_ok=True)
     img.save(tmp, "PNG")
