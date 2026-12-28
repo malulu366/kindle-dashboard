@@ -2,8 +2,10 @@ name: Render Kindle dashboard
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '7,37 * * * *'
   workflow_dispatch:
+  repository_dispatch:
+    types: [render]
 
 permissions:
   contents: write
