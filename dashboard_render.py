@@ -242,10 +242,7 @@ def draw(now, weather, events, news):
     d = ImageDraw.Draw(img)
     x = MARGIN; y = MARGIN
 
-    # 顶部：大时钟
-    clock = now.strftime("%H:%M")
-    f_clock = font(220, bold=True)
-    d.text((x, y-20), clock, font=f_clock, fill=BLACK)
+    # 顶部左侧留白：时钟由 Kindle 本机用 fbink 实时绘制(不在此烤入)
     # 日期(右上)
     datestr = f"{now.month}月{now.day}日 {WD[now.weekday()]}"
     f_date = font(46, bold=True, cjk=True)
