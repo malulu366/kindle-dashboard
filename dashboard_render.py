@@ -21,7 +21,7 @@ CITY_NAME = "Orange, CT"         # 显示用地名
 LAT, LON  = 41.279, -73.026      # 你的纬度、经度(Open-Meteo 用)
 TZ        = "America/New_York"   # 时区
 ICS_URL   = os.environ.get("DASH_ICS_URL", "")  # 日历 ICS 链接；留空则不显示日历。建议用环境变量传入，别写死在文件里
-NEWS_URL  = os.environ.get("DASH_NEWS_URL", "https://feeds.bbci.co.uk/zhongwen/simp/rss.xml")  # 新闻 RSS；留空则不显示新闻。可换成任意 RSS
+NEWS_URL  = os.environ.get("DASH_NEWS_URL", "https://news.google.com/rss?hl=zh-CN&gl=CN&ceid=CN:zh-Hans")  # 新闻 RSS(默认 Google 新闻简体)；留空则不显示
 OUT_PATH  = os.environ.get("DASH_OUT", "/var/www/html/dashboard.png")  # 输出路径(放到你的网页服务器根目录)
 MAX_EVENTS = 5                   # 日历最多显示几条
 MAX_NEWS   = 6                   # 新闻最多显示几条
@@ -153,6 +153,7 @@ def get_news():
             t = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", t, flags=re.S)
             t = re.sub(r"<[^>]+>", "", t)
             t = html.unescape(t).strip()
+            t = re.sub(r"\s+[-—–]\s+[^-—–]{1,20}$", "", t)  # 去掉 Google 新闻的 " - 来源" 后缀
             if t:
                 titles.append(t)
             if len(titles) >= MAX_NEWS:
